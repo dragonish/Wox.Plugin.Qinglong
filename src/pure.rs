@@ -1426,6 +1426,8 @@ pub fn build_text_viewer_document(model: &TextViewerModel) -> String {
 
 /// Widget declaration id for the running/upcoming task list card.
 pub const WIDGET_TASK_LIST: &str = "task-list";
+/// Widget declaration id for the task status summary card.
+pub const WIDGET_TASK_SUMMARY: &str = "task-summary";
 /// Upper bound of items Wox renders for one snapshot.
 pub const WIDGET_MAX_ITEMS: usize = 12;
 /// Default number of tasks shown by the list card.
@@ -1502,6 +1504,34 @@ fn homepage_rank(task: &CronTask) -> u8 {
 
 fn last_run_at(task: &CronTask) -> i64 {
     task.last_run_at.unwrap_or(0).max(0)
+}
+
+/// Mutually exclusive task counts shown by the stats card. The buckets follow
+/// the same status precedence as `CronTask::status_key()` (running, then
+/// queued, then disabled), so the four counts add up to the total task count.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TaskCounts {
+    pub running: usize,
+    pub queued: usize,
+    pub idle: usize,
+    pub disabled: usize,
+}
+
+/// Count tasks per homepage summary bucket.
+pub fn summarize_tasks(tasks: &[CronTask]) -> TaskCounts {
+    let mut counts = TaskCounts::default();
+    for task in tasks {
+        if task.is_running() {
+            counts.running += 1;
+        } else if task.is_queued() {
+            counts.queued += 1;
+        } else if task.is_disabled() {
+            counts.disabled += 1;
+        } else {
+            counts.idle += 1;
+        }
+    }
+    counts
 }
 
 /// Select the tasks shown on the homepage list: running tasks first, then
@@ -1679,6 +1709,83 @@ mod tests {
         assert_eq!(all, vec![30, 10, 20]);
         let empty: Vec<CronTask> = select_homepage_tasks(&[], 3);
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn summarize_tasks_counts_mutually_exclusive_status_buckets() {
+        let empty = summarize_tasks(&[]);
+        assert_eq!(empty, TaskCounts::default());
+
+        let tasks = vec![
+            widget_task(1, "running", 0, 0, Some(10), None),
+            // Running takes precedence over the disabled flag.
+            widget_task(2, "running-disabled", 0, 1, Some(10), None),
+            widget_task(3, "queued", 3, 0, None, None),
+            // Queued takes precedence over the disabled flag.
+            widget_task(4, "queued-disabled", 3, 1, None, None),
+            widget_task(5, "idle", 1, 0, Some(10), Some(1000)),
+            widget_task(6, "disabled", 2, 1, Some(10), None),
+            widget_task(7, "disabled-status-flag", 1, 1, Some(10), None),
+        ];
+        let counts = summarize_tasks(&tasks);
+        assert_eq!(
+            counts,
+            TaskCounts {
+                running: 2,
+                queued: 2,
+                idle: 1,
+                disabled: 2,
+            }
+        );
+        assert_eq!(
+            counts.running + counts.queued + counts.idle + counts.disabled,
+            tasks.len()
+        );
+    }
+
+    #[test]
+    fn manifest_task_summary_widget_declaration_is_valid() {
+        let manifest: Value = serde_json::from_str(include_str!("../plugin.json")).unwrap();
+        let widgets = manifest["Widgets"].as_array().unwrap();
+        let summary = widgets
+            .iter()
+            .find(|widget| widget["Id"] == WIDGET_TASK_SUMMARY)
+            .expect("missing task-summary widget");
+        assert_eq!(summary["Template"], "stats");
+        assert_eq!(summary["RefreshIntervalSeconds"], 60);
+        assert!(summary.get("SettingDefinitions").is_none());
+        let metrics = summary["PreviewMetrics"].as_array().unwrap();
+        assert_eq!(metrics.len(), 4);
+        for locale in ["en_US", "zh_CN"] {
+            let translations = &manifest["I18n"][locale];
+            for item in [&summary["Name"], &summary["Description"], &summary["Title"]] {
+                let key = item
+                    .as_str()
+                    .and_then(|value| value.strip_prefix("i18n:"))
+                    .unwrap_or_else(|| panic!("widget field is not an i18n key: {item}"));
+                assert!(
+                    translations[key]
+                        .as_str()
+                        .is_some_and(|text| !text.is_empty()),
+                    "missing {locale} translation for {key}"
+                );
+            }
+            for metric in metrics {
+                let key = metric["Label"]
+                    .as_str()
+                    .and_then(|value| value.strip_prefix("i18n:"))
+                    .unwrap_or_else(|| panic!("preview metric label is not an i18n key: {metric}"));
+                assert!(
+                    translations[key]
+                        .as_str()
+                        .is_some_and(|text| !text.is_empty()),
+                    "missing {locale} translation for {key}"
+                );
+                assert!(metric["Value"]
+                    .as_str()
+                    .is_some_and(|value| !value.is_empty()));
+            }
+        }
     }
 
     #[test]
@@ -2687,9 +2794,11 @@ mod tests {
     fn manifest_widget_declaration_and_translations_stay_in_sync() {
         let manifest: Value = serde_json::from_str(include_str!("../plugin.json")).unwrap();
         let widgets = manifest["Widgets"].as_array().unwrap();
-        assert_eq!(widgets.len(), 1);
-        let widget = &widgets[0];
-        assert_eq!(widget["Id"], WIDGET_TASK_LIST);
+        assert_eq!(widgets.len(), 2);
+        let widget = widgets
+            .iter()
+            .find(|widget| widget["Id"] == WIDGET_TASK_LIST)
+            .expect("missing task-list widget");
         assert_eq!(widget["Template"], "list");
         assert_eq!(widget["RefreshIntervalSeconds"], 60);
 

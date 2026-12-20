@@ -14,10 +14,10 @@ use pure::{
     normalize_address, parse_bool_setting, parse_cron_list, parse_default_task_action, parse_log,
     parse_log_files, parse_task_script, parse_timezone_offset, parse_token, parse_widget_action_id,
     parse_widget_list_settings, percent_encode_query, resolve_query, resolve_task_script_file,
-    script_detail_request_path, select_homepage_tasks, sort_tasks, tail_lines, token_needs_refresh,
-    watch_expired, CronTask, DefaultTaskAction, LogFile, QinglongAddress, QlError, QueryIntent,
-    TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState, WidgetActionId,
-    WIDGET_TASK_LIST,
+    script_detail_request_path, select_homepage_tasks, sort_tasks, summarize_tasks, tail_lines,
+    token_needs_refresh, watch_expired, CronTask, DefaultTaskAction, LogFile, QinglongAddress,
+    QlError, QueryIntent, TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState,
+    WidgetActionId, WIDGET_TASK_LIST, WIDGET_TASK_SUMMARY,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -30,9 +30,9 @@ use wox_plugin::{
     PlainQuery, PluginAlarm, PluginResult, PushAttentionRequest, Query, QueryResponse, QueryResult,
     QueryResultAction, QueryResultTail, RefreshQueryParam, RunWidgetActionOption,
     RunWidgetActionResult, SetSettingOption, ShowToastMsgOption, WidgetAction, WidgetEmptyState,
-    WidgetItem, WidgetReason, WidgetRequest, WidgetSnapshot, WindowCloseOption, WindowContent,
-    WindowContentSetOption, WindowContentUpdateOption, WindowEvent, WindowEventType, WindowOptions,
-    WindowPresentation, WindowShowOption, WoxApi, WoxImage, WoxPlugin, WoxPreview,
+    WidgetItem, WidgetMetric, WidgetReason, WidgetRequest, WidgetSnapshot, WindowCloseOption,
+    WindowContent, WindowContentSetOption, WindowContentUpdateOption, WindowEvent, WindowEventType,
+    WindowOptions, WindowPresentation, WindowShowOption, WoxApi, WoxImage, WoxPlugin, WoxPreview,
 };
 
 const ALARM_NAME: &str = "qinglong-watch";
@@ -2476,6 +2476,68 @@ fn build_task_list_snapshot(
     }
 }
 
+/// Build a `stats` template snapshot with the four mutually exclusive task
+/// status counts. Zero is a valid value here, so the card never shows an
+/// empty state.
+fn build_task_summary_snapshot(
+    ctx: &Context,
+    api: &WoxApi,
+    instance_id: &str,
+    tasks: &[CronTask],
+) -> WidgetSnapshot {
+    let counts = summarize_tasks(tasks);
+    let mut actions = Vec::new();
+    let mut seen_actions = HashSet::new();
+    let card_action_ids = vec![
+        ensure_widget_action(
+            &mut actions,
+            &mut seen_actions,
+            WIDGET_ACTION_OPEN_QUERY,
+            "widget_action_show_tasks",
+        ),
+        ensure_widget_action(
+            &mut actions,
+            &mut seen_actions,
+            WIDGET_ACTION_OPEN_PANEL,
+            "action_open_panel",
+        ),
+    ];
+    let stats = vec![
+        WidgetMetric {
+            id: Some("running".to_string()),
+            label: Some(tr(ctx, api, "status_running")),
+            value: Some(counts.running.to_string()),
+            ..Default::default()
+        },
+        WidgetMetric {
+            id: Some("queued".to_string()),
+            label: Some(tr(ctx, api, "status_queued")),
+            value: Some(counts.queued.to_string()),
+            ..Default::default()
+        },
+        WidgetMetric {
+            id: Some("idle".to_string()),
+            label: Some(tr(ctx, api, "status_idle")),
+            value: Some(counts.idle.to_string()),
+            ..Default::default()
+        },
+        WidgetMetric {
+            id: Some("disabled".to_string()),
+            label: Some(tr(ctx, api, "status_disabled")),
+            value: Some(counts.disabled.to_string()),
+            ..Default::default()
+        },
+    ];
+    WidgetSnapshot {
+        instance_id: instance_id.to_string(),
+        updated_at_ms: Some(now_millis()),
+        stats: Some(stats),
+        actions: Some(actions),
+        card_action_ids: Some(card_action_ids),
+        ..Default::default()
+    }
+}
+
 fn handle_get_widget_snapshots(
     cache: &mut HashMap<String, WidgetSnapshot>,
     ctx: &Context,
@@ -2537,14 +2599,18 @@ fn handle_get_widget_snapshots(
 
     let mut snapshots = Vec::with_capacity(option.instances.len());
     for request in &option.instances {
-        let snapshot = if request.widget_id == WIDGET_TASK_LIST {
-            let limit = parse_widget_list_settings(&request.settings);
-            build_task_list_snapshot(ctx, api, &config, &request.instance_id, &tasks, limit)
-        } else {
-            widget_error_snapshot(
+        let snapshot = match request.widget_id.as_str() {
+            WIDGET_TASK_LIST => {
+                let limit = parse_widget_list_settings(&request.settings);
+                build_task_list_snapshot(ctx, api, &config, &request.instance_id, &tasks, limit)
+            }
+            WIDGET_TASK_SUMMARY => {
+                build_task_summary_snapshot(ctx, api, &request.instance_id, &tasks)
+            }
+            _ => widget_error_snapshot(
                 &request.instance_id,
                 &format!("unknown widget: {}", request.widget_id),
-            )
+            ),
         };
         if snapshot.error.is_none() {
             cache.insert(widget_cache_key(request), snapshot.clone());

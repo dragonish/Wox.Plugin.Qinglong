@@ -74,6 +74,33 @@
                     }
                 }
             ]
+        },
+        {
+            "Id": "task-summary",
+            "Name": "i18n:widget_task_summary_name",
+            "Description": "i18n:widget_task_summary_desc",
+            "Template": "stats",
+            "Title": "i18n:widget_task_summary_title",
+            "TitleIcon": "relative:images/app.png",
+            "RefreshIntervalSeconds": 60,
+            "PreviewMetrics": [
+                {
+                    "Label": "i18n:status_running",
+                    "Value": "1"
+                },
+                {
+                    "Label": "i18n:status_queued",
+                    "Value": "0"
+                },
+                {
+                    "Label": "i18n:status_idle",
+                    "Value": "8"
+                },
+                {
+                    "Label": "i18n:status_disabled",
+                    "Value": "2"
+                }
+            ]
         }
     ],
     "SettingDefinitions": [
@@ -402,7 +429,10 @@
             "widget_empty_subtitle": "No running, queued, or upcoming tasks",
             "widget_action_show_tasks": "Show task list",
             "widget_permission_title": "Network access needed",
-            "error_task_not_found": "The task no longer exists in Qinglong."
+            "error_task_not_found": "The task no longer exists in Qinglong.",
+            "widget_task_summary_name": "Task summary",
+            "widget_task_summary_desc": "Counts of running, queued, idle, and disabled tasks",
+            "widget_task_summary_title": "Task overview"
         },
         "zh_CN": {
             "plugin_name": "青龙",
@@ -539,7 +569,10 @@
             "widget_empty_subtitle": "没有正在运行、排队中或即将运行的任务",
             "widget_action_show_tasks": "显示任务列表",
             "widget_permission_title": "需要网络权限",
-            "error_task_not_found": "该任务在青龙中已不存在。"
+            "error_task_not_found": "该任务在青龙中已不存在。",
+            "widget_task_summary_name": "任务概览",
+            "widget_task_summary_desc": "当前运行中、排队中、空闲与已禁用任务的数量",
+            "widget_task_summary_title": "任务概览"
         }
     }
 }
