@@ -1,6 +1,6 @@
 # Qinglong
 
-A [Wox](https://github.com/Wox-launcher/Wox) plugin for viewing, running, and managing scheduled tasks on your self-hosted [Qinglong](https://github.com/whyour/qinglong) panel without leaving the launcher.
+A [Wox](https://www.woxlauncher.com/) plugin for viewing, running, and managing scheduled tasks on your self-hosted [Qinglong](https://qinglong.online/) panel without leaving the launcher.
 
 ## Preview
 
