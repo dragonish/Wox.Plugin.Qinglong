@@ -3,23 +3,459 @@
     "TriggerKeywords": [
         "ql"
     ],
-    "Name": "Qinglong",
-    "Description": "View, run, and manage scheduled tasks for the self-hosted Qinglong in Wox.",
+    "Commands": [
+        {
+            "Command": "running",
+            "Description": "i18n:command_running_desc"
+        },
+        {
+            "Command": "enabled",
+            "Description": "i18n:command_enabled_desc"
+        },
+        {
+            "Command": "disabled",
+            "Description": "i18n:command_disabled_desc"
+        },
+        {
+            "Command": "log",
+            "Description": "i18n:command_log_desc"
+        },
+        {
+            "Command": "help",
+            "Description": "i18n:command_help_desc"
+        }
+    ],
+    "Name": "i18n:plugin_name",
+    "Description": "i18n:plugin_desc",
     "Author": "dragonish",
-    "Version": "0.0.1",
-    "MinWoxVersion": "2.5.2",
+    "Version": "0.1.0",
+    "MinWoxVersion": "2.5.3",
     "Runtime": "WASM",
     "Website": "https://github.com/dragonish/Wox.Plugin.Qinglong",
     "Entry": "plugin.wasm",
-    "Icon": "relative:images/app.svg",
+    "Icon": "relative:images/app.png",
     "SupportedOS": [
         "Windows",
         "Linux",
         "Darwin"
     ],
+    "Features": [
+        {
+            "Name": "ignoreAutoScore"
+        }
+    ],
     "Permissions": {
+        "AllowCustomNetwork": true,
         "Capabilities": [
-            "clipboard_write"
+            "alarm",
+            "open_url",
+            "clipboard_write",
+            "window"
         ]
+    },
+    "SettingDefinitions": [
+        {
+            "Type": "textbox",
+            "Value": {
+                "Key": "base_url",
+                "Label": "i18n:setting_base_url",
+                "DefaultValue": "",
+                "Tooltip": "i18n:setting_base_url_tooltip",
+                "MaxLines": 1,
+                "Validators": [
+                    {
+                        "Type": "not_empty",
+                        "Value": {}
+                    }
+                ]
+            }
+        },
+        {
+            "Type": "textbox",
+            "Value": {
+                "Key": "client_id",
+                "Label": "i18n:setting_client_id",
+                "DefaultValue": "",
+                "Tooltip": "i18n:setting_client_id_tooltip",
+                "MaxLines": 1,
+                "Validators": [
+                    {
+                        "Type": "not_empty",
+                        "Value": {}
+                    }
+                ]
+            }
+        },
+        {
+            "Type": "password",
+            "Value": {
+                "Key": "client_secret",
+                "Label": "i18n:setting_client_secret",
+                "DefaultValue": "",
+                "Tooltip": "i18n:setting_client_secret_tooltip",
+                "MaxLines": 1,
+                "Validators": [
+                    {
+                        "Type": "not_empty",
+                        "Value": {}
+                    }
+                ]
+            }
+        },
+        {
+            "Type": "checkbox",
+            "Value": {
+                "Key": "notify_on_finish",
+                "Label": "i18n:setting_notify_on_finish",
+                "DefaultValue": "true",
+                "Tooltip": "i18n:setting_notify_on_finish_tooltip"
+            }
+        },
+        {
+            "Type": "checkbox",
+            "Value": {
+                "Key": "use_absolute_time",
+                "Label": "i18n:setting_use_absolute_time",
+                "DefaultValue": "false",
+                "Tooltip": "i18n:setting_use_absolute_time_tooltip"
+            }
+        },
+        {
+            "Type": "textbox",
+            "Value": {
+                "Key": "timezone_offset",
+                "Label": "i18n:setting_timezone_offset",
+                "DefaultValue": "0",
+                "Tooltip": "i18n:setting_timezone_offset_tooltip",
+                "MaxLines": 1,
+                "Validators": [
+                    {
+                        "Type": "is_number",
+                        "Value": {
+                            "IsInteger": true,
+                            "IsFloat": true
+                        }
+                    }
+                ]
+            }
+        }
+    ],
+    "QueryRequirements": {
+        "QueryWithoutCommand": [
+            {
+                "SettingKey": "base_url",
+                "Message": "i18n:setting_base_url_required"
+            },
+            {
+                "SettingKey": "client_id",
+                "Message": "i18n:setting_client_id_required"
+            },
+            {
+                "SettingKey": "client_secret",
+                "Message": "i18n:setting_client_secret_required"
+            }
+        ],
+        "QueryWithCommand": {
+            "running": [
+                {
+                    "SettingKey": "base_url",
+                    "Message": "i18n:setting_base_url_required"
+                },
+                {
+                    "SettingKey": "client_id",
+                    "Message": "i18n:setting_client_id_required"
+                },
+                {
+                    "SettingKey": "client_secret",
+                    "Message": "i18n:setting_client_secret_required"
+                }
+            ],
+            "enabled": [
+                {
+                    "SettingKey": "base_url",
+                    "Message": "i18n:setting_base_url_required"
+                },
+                {
+                    "SettingKey": "client_id",
+                    "Message": "i18n:setting_client_id_required"
+                },
+                {
+                    "SettingKey": "client_secret",
+                    "Message": "i18n:setting_client_secret_required"
+                }
+            ],
+            "disabled": [
+                {
+                    "SettingKey": "base_url",
+                    "Message": "i18n:setting_base_url_required"
+                },
+                {
+                    "SettingKey": "client_id",
+                    "Message": "i18n:setting_client_id_required"
+                },
+                {
+                    "SettingKey": "client_secret",
+                    "Message": "i18n:setting_client_secret_required"
+                }
+            ],
+            "log": [
+                {
+                    "SettingKey": "base_url",
+                    "Message": "i18n:setting_base_url_required"
+                },
+                {
+                    "SettingKey": "client_id",
+                    "Message": "i18n:setting_client_id_required"
+                },
+                {
+                    "SettingKey": "client_secret",
+                    "Message": "i18n:setting_client_secret_required"
+                }
+            ]
+        }
+    },
+    "I18n": {
+        "en_US": {
+            "plugin_name": "Qinglong",
+            "plugin_desc": "View, run, and manage scheduled tasks for the self-hosted Qinglong in Wox.",
+            "setting_base_url": "Qinglong address",
+            "setting_base_url_tooltip": "Base URL of your Qinglong panel, e.g. https://ql.example.com or http://192.168.1.10:5700. A reverse-proxy path prefix is supported; a trailing /open is optional.",
+            "setting_base_url_required": "Enter your Qinglong address to use this plugin.",
+            "setting_client_id": "Client ID",
+            "setting_client_id_tooltip": "Client ID of the application created in Qinglong under System Settings > Application Settings. Grant it the crons scope, plus logs:read to view historical logs and the script read permission to view task scripts (for example scripts:read, depending on the Qinglong version).",
+            "setting_client_id_required": "Enter the Client ID to use this plugin.",
+            "setting_client_secret": "Client Secret",
+            "setting_client_secret_tooltip": "Client Secret of the same Qinglong application. Stored on this machine only and never synced.",
+            "setting_client_secret_required": "Enter the Client Secret to use this plugin.",
+            "setting_notify_on_finish": "Notify when a task finishes",
+            "setting_notify_on_finish_tooltip": "After you run a task from Wox, poll its status every 30 seconds and show a toast plus an attention item when it finishes.",
+            "setting_use_absolute_time": "Show absolute time",
+            "setting_use_absolute_time_tooltip": "Show last run and next run times as concrete dates instead of relative text such as \"5 min ago\". When off, relative time is used.",
+            "setting_timezone_offset": "Timezone offset (hours)",
+            "setting_timezone_offset_tooltip": "Only used when absolute time is enabled. Hours from UTC, e.g. 8 for UTC+8, -5 for UTC-5, 5.5 for UTC+5:30. Defaults to 0 (UTC).",
+            "network_permission_reason": "Connect to your Qinglong panel to view and run cron tasks",
+            "command_running_desc": "Show tasks that are running or queued",
+            "command_enabled_desc": "Show tasks that are not disabled",
+            "command_disabled_desc": "Show disabled tasks",
+            "command_log_desc": "List retained logs of a task, or open one log by its file name",
+            "command_help_desc": "Show usage for all commands",
+            "command_running_usage": "{trigger} running",
+            "command_enabled_usage": "{trigger} enabled",
+            "command_disabled_usage": "{trigger} disabled",
+            "command_log_usage": "{trigger} log <task ID> [log file]",
+            "command_help_usage": "{trigger} help",
+            "help_desc_list_all": "List all cron tasks",
+            "help_desc_search": "Search tasks by name, command, schedule, or label",
+            "help_usage_list_all": "{trigger}",
+            "help_usage_search": "{trigger} <keyword>",
+            "help_group_title": "Commands",
+            "action_use_command": "Use command",
+            "action_run": "Run now",
+            "action_stop": "Stop",
+            "action_enable": "Enable",
+            "action_disable": "Disable",
+            "action_view_log": "View log",
+            "action_view_this_log": "View this log",
+            "action_view_script": "View script",
+            "action_view_log_window": "View log in window",
+            "action_copy_script": "Copy script",
+            "action_retry": "Retry",
+            "action_open_panel": "Open Qinglong panel",
+            "action_copy_command": "Copy command",
+            "action_approve_network": "Approve network access",
+            "action_refresh_log": "Refresh log",
+            "action_copy_log": "Copy log",
+            "script_window_title": "Script · {name}",
+            "script_task_id": "Task #{id}",
+            "script_loading": "Loading script…",
+            "script_empty": "The script is empty",
+            "script_truncated": "This script is long; only the beginning is shown. Copy still copies the full script.",
+            "action_back_to_list": "Back to task list",
+            "action_back_to_log_list": "Back to log list",
+            "status_running": "Running",
+            "status_queued": "Queued",
+            "status_disabled": "Disabled",
+            "status_idle": "Idle",
+            "last_run_never": "Never run",
+            "last_run_just_now": "Last run just now",
+            "last_run_minutes": "Last run {count} min ago",
+            "last_run_hours": "Last run {count} h ago",
+            "last_run_days": "Last run {count} d ago",
+            "last_run_at": "Last run {time}",
+            "preview_command": "Command",
+            "preview_schedule": "Schedule",
+            "preview_status": "Status",
+            "preview_last_run": "Last run",
+            "preview_last_duration": "Last duration: {seconds}s",
+            "preview_next_run": "Next run",
+            "next_run_at": "{time}",
+            "next_run_soon": "Due soon",
+            "next_run_minutes": "In {count} min",
+            "next_run_hours": "In {count} h",
+            "next_run_days": "In {count} d",
+            "preview_labels": "Labels",
+            "preview_instance_mode": "Instance mode",
+            "preview_instance_mode_multiple": "Multiple instances",
+            "preview_work_dir": "Working directory",
+            "preview_task_before": "Before run",
+            "preview_task_after": "After run",
+            "error_title": "Qinglong is unavailable",
+            "error_not_configured": "Set the Qinglong address, Client ID and Client Secret in the plugin settings first.",
+            "error_bad_address": "The Qinglong address is invalid: {detail}",
+            "error_auth": "Qinglong rejected the credentials. Check the Client ID and Client Secret, and make sure the application has the crons scope. {detail}",
+            "error_permission_blocked": "Wox has not approved network access to {host} yet. Approve it to continue.",
+            "error_network": "Could not reach Qinglong: {detail}",
+            "error_http": "Qinglong returned HTTP {status}: {detail}",
+            "error_api": "Qinglong API error {code}: {message}",
+            "error_logs_scope": "Reading historical logs requires the logs:read scope for the Qinglong application. {detail}",
+            "error_scripts_scope": "Qinglong rejected the script read request. Check that the application credentials can access the script endpoint and have script read permission. {detail}",
+            "error_scripts_unavailable": "Could not determine the script file from the task command. View or edit it in the Qinglong panel.",
+            "error_protocol": "Unexpected response from Qinglong: {detail}",
+            "error_log_invalid_id_title": "Task ID is missing or invalid",
+            "error_log_invalid_id_desc": "Usage: {usage}",
+            "no_tasks": "No cron tasks in Qinglong",
+            "search_no_results": "No tasks match \"{keyword}\"",
+            "log_empty": "The log is empty",
+            "log_window_title": "Log · {name}",
+            "log_window_loading": "Loading log…",
+            "log_window_truncated": "This log is long; only the beginning is shown. Copy still copies the full log.",
+            "log_source": "Log file",
+            "log_title": "Log: {name}",
+            "log_entry_title": "Log: {name} · {time}",
+            "log_latest_label": "Latest",
+            "log_preview_hint": "Press Enter to view this log",
+            "log_not_found": "This log file no longer exists",
+            "toast_run_started": "Task triggered: {name}",
+            "toast_stopped": "Task stopped: {name}",
+            "toast_enabled": "Task enabled: {name}",
+            "toast_disabled": "Task disabled: {name}",
+            "toast_action_failed": "Action failed",
+            "toast_window_failed": "Could not open the script window",
+            "toast_open_failed": "Could not open Qinglong",
+            "toast_finished_title": "Task finished: {name}",
+            "toast_finished_body": "The task is no longer running. Open its log to see the result.",
+            "attention_finished_desc": "Finished. Open to view the log."
+        },
+        "zh_CN": {
+            "plugin_name": "青龙",
+            "plugin_desc": "在 Wox 中查看、运行和管理自托管青龙的定时任务。",
+            "setting_base_url": "青龙地址",
+            "setting_base_url_tooltip": "你的青龙面板地址，例如 https://ql.example.com 或局域网地址 http://192.168.1.10:5700。支持反向代理路径前缀；末尾的 /open 可写可不写。",
+            "setting_base_url_required": "请先填写青龙地址。",
+            "setting_client_id": "Client ID",
+            "setting_client_id_tooltip": "在青龙「系统设置 → 应用设置」里创建的应用的 Client ID。授予 crons 权限；如需查看历史日志，再额外授予 logs:read 权限；如需查看任务脚本，再授予读取脚本的权限（例如 scripts:read，具体取决于青龙版本）。",
+            "setting_client_id_required": "请先填写 Client ID。",
+            "setting_client_secret": "Client Secret",
+            "setting_client_secret_tooltip": "同一个青龙应用的 Client Secret。只保存在本机，不参与 Wox 云同步。",
+            "setting_client_secret_required": "请先填写 Client Secret。",
+            "setting_notify_on_finish": "任务完成时通知",
+            "setting_notify_on_finish_tooltip": "从 Wox 运行任务后，每 30 秒轮询一次任务状态，任务结束时弹出 Toast 并推送一条关注事项。",
+            "setting_use_absolute_time": "显示具体时间",
+            "setting_use_absolute_time_tooltip": "开启后，上次运行和下次运行时间显示为具体日期时间；关闭时保持相对时间（如“5 分钟前运行”）。",
+            "setting_timezone_offset": "时区偏移（小时）",
+            "setting_timezone_offset_tooltip": "仅在开启“显示具体时间”时生效。填写相对 UTC 的小时数，例如 UTC+8 填 8，UTC-5 填 -5，UTC+5:30 填 5.5。默认 0（UTC）。",
+            "network_permission_reason": "连接你的青龙面板以查看和运行定时任务",
+            "command_running_desc": "只显示运行中或排队中的任务",
+            "command_enabled_desc": "只显示未禁用的任务",
+            "command_disabled_desc": "只显示已禁用的任务",
+            "command_log_desc": "列出任务保留的日志，或按文件名查看某一份日志",
+            "command_help_desc": "显示所有命令的用法",
+            "command_running_usage": "{trigger} running",
+            "command_enabled_usage": "{trigger} enabled",
+            "command_disabled_usage": "{trigger} disabled",
+            "command_log_usage": "{trigger} log <任务 ID> [日志文件名]",
+            "command_help_usage": "{trigger} help",
+            "help_desc_list_all": "列出全部定时任务",
+            "help_desc_search": "按名称、命令、定时规则或标签搜索任务",
+            "help_usage_list_all": "{trigger}",
+            "help_usage_search": "{trigger} <关键词>",
+            "help_group_title": "命令",
+            "action_use_command": "使用此命令",
+            "action_run": "立即运行",
+            "action_stop": "停止",
+            "action_enable": "启用",
+            "action_disable": "禁用",
+            "action_view_log": "查看日志",
+            "action_view_this_log": "查看此日志",
+            "action_view_script": "查看脚本",
+            "action_view_log_window": "在窗口中查看日志",
+            "action_copy_script": "复制脚本",
+            "action_retry": "重试",
+            "action_open_panel": "打开青龙面板",
+            "action_copy_command": "复制命令",
+            "action_approve_network": "批准网络访问",
+            "action_refresh_log": "刷新日志",
+            "action_copy_log": "复制日志",
+            "script_window_title": "脚本 · {name}",
+            "script_task_id": "任务 #{id}",
+            "script_loading": "正在加载脚本…",
+            "script_empty": "脚本为空",
+            "script_truncated": "脚本较长，仅显示开头部分；复制仍会复制完整脚本。",
+            "action_back_to_list": "返回任务列表",
+            "action_back_to_log_list": "返回日志列表",
+            "status_running": "运行中",
+            "status_queued": "队列中",
+            "status_disabled": "已禁用",
+            "status_idle": "空闲",
+            "last_run_never": "从未运行",
+            "last_run_just_now": "刚刚运行过",
+            "last_run_minutes": "{count} 分钟前运行",
+            "last_run_hours": "{count} 小时前运行",
+            "last_run_days": "{count} 天前运行",
+            "last_run_at": "上次运行 {time}",
+            "preview_command": "命令",
+            "preview_schedule": "定时规则",
+            "preview_status": "状态",
+            "preview_last_run": "上次运行",
+            "preview_last_duration": "上次耗时 {seconds} 秒",
+            "preview_next_run": "下次运行",
+            "next_run_at": "{time}",
+            "next_run_soon": "即将运行",
+            "next_run_minutes": "{count} 分钟后",
+            "next_run_hours": "{count} 小时后",
+            "next_run_days": "{count} 天后",
+            "preview_labels": "标签",
+            "preview_instance_mode": "实例模式",
+            "preview_instance_mode_multiple": "多实例",
+            "preview_work_dir": "工作目录",
+            "preview_task_before": "执行前",
+            "preview_task_after": "执行后",
+            "error_title": "无法连接青龙",
+            "error_not_configured": "请先在插件设置里填写青龙地址、Client ID 和 Client Secret。",
+            "error_bad_address": "青龙地址不合法：{detail}",
+            "error_auth": "青龙拒绝了凭据。请检查 Client ID 和 Client Secret，并确认应用已授予 crons 权限。{detail}",
+            "error_permission_blocked": "Wox 尚未批准访问 {host} 的网络权限，批准后才能继续。",
+            "error_network": "无法连接青龙：{detail}",
+            "error_http": "青龙返回 HTTP {status}：{detail}",
+            "error_api": "青龙接口错误 {code}：{message}",
+            "error_logs_scope": "读取历史日志需要为青龙应用授予 logs:read 权限。{detail}",
+            "error_scripts_scope": "青龙拒绝了读取脚本的请求，请确认应用凭据可以访问脚本接口，并具备读取脚本的权限。{detail}",
+            "error_scripts_unavailable": "无法从任务命令中确定脚本文件，请在青龙面板中查看或编辑。",
+            "error_protocol": "青龙返回了无法识别的响应：{detail}",
+            "error_log_invalid_id_title": "缺少或无效的任务 ID",
+            "error_log_invalid_id_desc": "用法：{usage}",
+            "no_tasks": "青龙里没有定时任务",
+            "search_no_results": "没有与“{keyword}”匹配的任务",
+            "log_empty": "日志为空",
+            "log_window_title": "日志 · {name}",
+            "log_window_loading": "正在加载日志…",
+            "log_window_truncated": "日志较长，仅显示开头部分；复制仍会复制完整日志。",
+            "log_source": "日志文件",
+            "log_title": "日志：{name}",
+            "log_entry_title": "日志：{name} · {time}",
+            "log_latest_label": "最新",
+            "log_preview_hint": "按回车查看该日志",
+            "log_not_found": "该日志文件已不存在",
+            "toast_run_started": "已触发任务：{name}",
+            "toast_stopped": "已停止任务：{name}",
+            "toast_enabled": "已启用任务：{name}",
+            "toast_disabled": "已禁用任务：{name}",
+            "toast_action_failed": "操作失败",
+            "toast_window_failed": "无法打开脚本窗口",
+            "toast_open_failed": "打开青龙失败",
+            "toast_finished_title": "任务已完成：{name}",
+            "toast_finished_body": "任务已不在运行状态，打开日志查看结果。",
+            "attention_finished_desc": "已执行完成，打开查看日志。"
+        }
     }
 }

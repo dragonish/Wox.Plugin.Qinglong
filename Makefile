@@ -1,9 +1,10 @@
-.PHONY: help init check-init setup clean lint format build test package pr-docs
+.PHONY: help init check-init setup clean lint format build test package pr-docs verify-live
 
 DIST_DIR := dist
 WASM_TARGET := wasm32-wasip1
 WASM_FILE := target/$(WASM_TARGET)/release/plugin.wasm
 PR_ARGS ?=
+VERIFY_ARGS ?=
 
 ifeq ($(OS),Windows_NT)
 SHELL := powershell.exe
@@ -24,6 +25,7 @@ help:
 	@echo "  make test    - Run tests"
 	@echo "  make package - Build plugin package"
 	@echo "  make pr-docs - Generate store entry and PR description in docs/"
+	@echo "  make verify-live - Verify Qinglong last-run fields using .env (verbose: VERIFY_ARGS=--verbose)"
 
 init:
 	$(PYTHON) scripts/init-wox-project.py
@@ -67,6 +69,9 @@ endif
 
 test: check-init
 	cargo test
+
+verify-live:
+	@$(PYTHON) scripts/verify-qinglong.py $(VERIFY_ARGS)
 
 package: check-init build
 ifeq ($(OS),Windows_NT)
