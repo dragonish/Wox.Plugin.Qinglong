@@ -1674,7 +1674,7 @@ const HELP_SPECS: &[HelpSpec] = &[
     HelpSpec {
         usage_key: "help_usage_list_all",
         desc_key: "help_desc_list_all",
-        rest: "",
+        rest: " ",
     },
     HelpSpec {
         usage_key: "help_usage_search",
