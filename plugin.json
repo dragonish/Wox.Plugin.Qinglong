@@ -28,7 +28,7 @@
     "Name": "i18n:plugin_name",
     "Description": "i18n:plugin_desc",
     "Author": "dragonish",
-    "Version": "0.1.0",
+    "Version": "1.0.0",
     "MinWoxVersion": "2.5.3",
     "Runtime": "WASM",
     "Website": "https://github.com/dragonish/Wox.Plugin.Qinglong",
