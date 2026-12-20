@@ -14,6 +14,7 @@ GITHUB_REPO_PATTERN = re.compile(r"^(?:https?://|git@)?(?:www\.)?github\.com[:/]
 WOX_ASSET_PATTERN = re.compile(r"wox\.plugin\.(.+?)\.wox")
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 SCREENSHOT_DIRECTORIES = ("", "assets", "images", "screenshots")
+WIDGET_TEMPLATES = {"stats", "gauges", "charts", "list", "status", "timer", "media"}
 
 OS_NAME_MAP = {
     "windows": "Windows",
@@ -180,27 +181,90 @@ def display_text(plugin_data: dict[str, object], field: str) -> str:
     return raw
 
 
-def build_i18n(plugin_data: dict[str, object]) -> dict[str, dict[str, str]]:
-    name_key = i18n_key(plugin_data.get("Name"))
-    description_key = i18n_key(plugin_data.get("Description"))
-    if not name_key and not description_key:
-        return {}
+def flatten_i18n_json(data: object) -> dict[str, str]:
+    flattened: dict[str, str] = {}
 
+    def walk(prefix: str, value: object) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                next_prefix = f"{prefix}.{key}" if prefix else str(key)
+                walk(next_prefix, child)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                next_prefix = f"{prefix}.{index}" if prefix else str(index)
+                walk(next_prefix, child)
+        elif isinstance(value, str) and prefix:
+            flattened[prefix] = value
+
+    walk("", data)
+    return flattened
+
+
+def load_translations(root: Path, plugin_data: dict[str, object]) -> dict[str, dict[str, str]]:
+    translations: dict[str, dict[str, str]] = {}
     source = plugin_data.get("I18n")
-    if not isinstance(source, dict):
+    if isinstance(source, dict):
+        for locale, values in source.items():
+            if not isinstance(locale, str) or not isinstance(values, dict):
+                continue
+            entries = {
+                key: value
+                for key, value in values.items()
+                if isinstance(key, str) and isinstance(value, str) and value
+            }
+            if entries:
+                translations.setdefault(locale, {}).update(entries)
+
+    lang_dir = root / "lang"
+    if lang_dir.is_dir():
+        for path in sorted(lang_dir.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                print_message(f"Warning: failed to read translation file {path.name}: {exc}", file=sys.stderr)
+                continue
+            flattened = flatten_i18n_json(data)
+            if flattened:
+                translations.setdefault(path.stem, {}).update(flattened)
+    return translations
+
+
+def collect_i18n_keys(plugin_data: dict[str, object], widgets: list[dict[str, object]]) -> list[str]:
+    fields: list[object] = [plugin_data.get("Name"), plugin_data.get("Description")]
+    for widget in widgets:
+        fields.append(widget.get("Name"))
+        fields.append(widget.get("Description"))
+
+    keys: list[str] = []
+    for value in fields:
+        key = i18n_key(value)
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
+def build_i18n(
+    root: Path,
+    plugin_data: dict[str, object],
+    keys: list[str],
+) -> dict[str, dict[str, str]]:
+    if not keys:
         return {}
 
+    translations = load_translations(root, plugin_data)
     result: dict[str, dict[str, str]] = {}
-    for locale, values in source.items():
-        if not isinstance(values, dict):
-            continue
+    for locale, values in translations.items():
         entry: dict[str, str] = {}
-        if name_key and isinstance(values.get(name_key), str) and values[name_key]:
-            entry[name_key] = values[name_key]
-        if description_key and isinstance(values.get(description_key), str) and values[description_key]:
-            entry[description_key] = values[description_key]
+        for key in keys:
+            value = values.get(key)
+            if isinstance(value, str) and value:
+                entry[key] = value
         if entry:
             result[locale] = entry
+
+    for key in keys:
+        if not any(key in values for values in result.values()):
+            print_message(f"Warning: no translation found for i18n key: {key}", file=sys.stderr)
     return result
 
 
@@ -318,10 +382,9 @@ def resolve_screenshots(
     return [resolve_asset(root, path, repo_url, branch, "screenshot") for path in detected]
 
 
-def normalize_supported_os(plugin_data: dict[str, object]) -> list[str]:
-    raw = plugin_data.get("SupportedOS")
+def normalize_os_list(raw: object) -> list[str]:
     if not isinstance(raw, list):
-        return ["Windows", "Darwin", "Linux"]
+        return []
 
     normalized: list[str] = []
     for item in raw:
@@ -330,7 +393,45 @@ def normalize_supported_os(plugin_data: dict[str, object]) -> list[str]:
         value = OS_NAME_MAP.get(item.strip().lower(), item.strip())
         if value not in normalized:
             normalized.append(value)
-    return normalized or ["Windows", "Darwin", "Linux"]
+    return normalized
+
+
+def normalize_supported_os(plugin_data: dict[str, object]) -> list[str]:
+    return normalize_os_list(plugin_data.get("SupportedOS")) or ["Windows", "Darwin", "Linux"]
+
+
+def normalize_widgets(plugin_data: dict[str, object]) -> list[dict[str, object]]:
+    raw = plugin_data.get("Widgets")
+    if not isinstance(raw, list):
+        return []
+
+    widgets: list[dict[str, object]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        widget_id = item.get("Id")
+        name = item.get("Name")
+        if not isinstance(widget_id, str) or not isinstance(name, str):
+            continue
+        widget_id = widget_id.strip()
+        name = name.strip()
+        if not widget_id or not name or is_placeholder(widget_id) or is_placeholder(name):
+            continue
+
+        widget: dict[str, object] = {"Id": widget_id, "Name": name}
+        description = item.get("Description")
+        if isinstance(description, str) and description.strip() and not is_placeholder(description):
+            widget["Description"] = description.strip()
+        template = item.get("Template")
+        if isinstance(template, str):
+            normalized_template = template.strip().lower()
+            if normalized_template in WIDGET_TEMPLATES:
+                widget["Template"] = normalized_template
+        supported_os = normalize_os_list(item.get("SupportedOS"))
+        if supported_os:
+            widget["SupportedOS"] = supported_os
+        widgets.append(widget)
+    return widgets
 
 
 def is_wasm_runtime(plugin_data: dict[str, object]) -> bool:
@@ -410,9 +511,44 @@ def timestamp(override: str | None) -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def translated_from_i18n(i18n: object, value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    key = i18n_key(value)
+    if not key or not isinstance(i18n, dict):
+        return value
+    for locale in ("en_US", "zh_CN"):
+        values = i18n.get(locale)
+        if isinstance(values, dict) and isinstance(values.get(key), str) and values[key]:
+            return values[key]
+    for values in i18n.values():
+        if isinstance(values, dict) and isinstance(values.get(key), str) and values[key]:
+            return values[key]
+    return value
+
+
+def describe_widgets(entry: dict[str, object]) -> str | None:
+    widgets = entry.get("Widgets")
+    if not isinstance(widgets, list):
+        return None
+
+    i18n = entry.get("I18n")
+    parts: list[str] = []
+    for widget in widgets:
+        if not isinstance(widget, dict):
+            continue
+        widget_id = widget.get("Id", "")
+        name = translated_from_i18n(i18n, widget.get("Name"))
+        label = f"{name} ({widget_id})" if name and widget_id else str(name or widget_id)
+        if label:
+            parts.append(label)
+    return ", ".join(parts) if parts else None
+
+
 def build_entry(
     plugin_data: dict[str, object],
     *,
+    root: Path,
     repo_url: str,
     icon_url: str,
     download_url: str,
@@ -440,7 +576,11 @@ def build_entry(
     if permissions is not None:
         entry["Permissions"] = permissions
 
-    i18n = build_i18n(plugin_data)
+    widgets = normalize_widgets(plugin_data)
+    if widgets:
+        entry["Widgets"] = widgets
+
+    i18n = build_i18n(root, plugin_data, collect_i18n_keys(plugin_data, widgets))
     if i18n:
         entry["I18n"] = i18n
     return entry
@@ -471,6 +611,9 @@ def build_pull_request(entry: dict[str, object], display_name: str, display_desc
         f"- Description: {display_description}",
         *screenshot_lines,
     ]
+    widgets_summary = describe_widgets(entry)
+    if widgets_summary is not None:
+        lines.append(f"- Widgets: {widgets_summary}")
     permissions_summary = describe_permissions(entry)
     if permissions_summary is not None:
         lines.append(f"- Permissions: {permissions_summary}")
@@ -516,6 +659,7 @@ def main() -> int:
 
     entry = build_entry(
         plugin_data,
+        root=root,
         repo_url=repo_url,
         icon_url=icon_url,
         download_url=download_url,
