@@ -9,25 +9,30 @@
 mod pure;
 
 use pure::{
-    build_text_viewer_document, clamp_text_for_display, find_log_file, format_absolute_time,
-    last_run_parts, log_time_label, matches_keyword, next_run_parts, normalize_address,
-    parse_bool_setting, parse_cron_list, parse_default_task_action, parse_log, parse_log_files,
-    parse_task_script, parse_timezone_offset, parse_token, percent_encode_query, resolve_query,
-    resolve_task_script_file, script_detail_request_path, sort_tasks, tail_lines,
-    token_needs_refresh, watch_expired, CronTask, DefaultTaskAction, LogFile, QinglongAddress,
-    QlError, QueryIntent, TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState,
+    build_text_viewer_document, clamp_text_for_display, encode_task_widget_action, find_log_file,
+    format_absolute_time, last_run_parts, log_time_label, matches_keyword, next_run_parts,
+    normalize_address, parse_bool_setting, parse_cron_list, parse_default_task_action, parse_log,
+    parse_log_files, parse_task_script, parse_timezone_offset, parse_token, parse_widget_action_id,
+    parse_widget_list_settings, percent_encode_query, resolve_query, resolve_task_script_file,
+    script_detail_request_path, select_homepage_tasks, sort_tasks, tail_lines, token_needs_refresh,
+    watch_expired, CronTask, DefaultTaskAction, LogFile, QinglongAddress, QlError, QueryIntent,
+    TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState, WidgetActionId,
+    WIDGET_TASK_LIST,
 };
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use wox_plugin::{
     export_wox_plugin, AttentionAction, ClearAlarmOption, Context, CopyParams, CreateAlarmOption,
-    CreateWindowOption, DbExecOption, DbQueryOption, DbScope, DbStatement, HttpFetchOption,
-    InitParams, ListNetworkPermissionsOption, LogLevel, NetworkPermissionRequestOption,
-    OpenUrlOption, PlainQuery, PluginAlarm, PluginResult, PushAttentionRequest, Query,
-    QueryResponse, QueryResult, QueryResultAction, QueryResultTail, RefreshQueryParam,
-    SetSettingOption, ShowToastMsgOption, WindowCloseOption, WindowContent, WindowContentSetOption,
-    WindowContentUpdateOption, WindowEvent, WindowEventType, WindowOptions, WindowPresentation,
-    WindowShowOption, WoxApi, WoxImage, WoxPlugin, WoxPreview,
+    CreateWindowOption, DbExecOption, DbQueryOption, DbScope, DbStatement,
+    GetWidgetSnapshotsOption, GetWidgetSnapshotsResult, HttpFetchOption, InitParams,
+    ListNetworkPermissionsOption, LogLevel, NetworkPermissionRequestOption, OpenUrlOption,
+    PlainQuery, PluginAlarm, PluginResult, PushAttentionRequest, Query, QueryResponse, QueryResult,
+    QueryResultAction, QueryResultTail, RefreshQueryParam, RunWidgetActionOption,
+    RunWidgetActionResult, SetSettingOption, ShowToastMsgOption, WidgetAction, WidgetEmptyState,
+    WidgetItem, WidgetReason, WidgetRequest, WidgetSnapshot, WindowCloseOption, WindowContent,
+    WindowContentSetOption, WindowContentUpdateOption, WindowEvent, WindowEventType, WindowOptions,
+    WindowPresentation, WindowShowOption, WoxApi, WoxImage, WoxPlugin, WoxPreview,
 };
 
 const ALARM_NAME: &str = "qinglong-watch";
@@ -2251,10 +2256,462 @@ fn query_log_detail(
         ])])
 }
 
+// ---- Homepage widget: task-list ----
+
+const WIDGET_ACTION_OPEN_PANEL: &str = "open-panel";
+const WIDGET_ACTION_OPEN_QUERY: &str = "open-query";
+const WIDGET_ACTION_APPROVE_NETWORK: &str = "approve-network";
+
+fn widget_action(id: impl Into<String>, title_key: &str) -> WidgetAction {
+    WidgetAction {
+        id: id.into(),
+        title: format!("i18n:{title_key}"),
+        ..Default::default()
+    }
+}
+
+fn ensure_widget_action(
+    actions: &mut Vec<WidgetAction>,
+    seen: &mut HashSet<String>,
+    id: &str,
+    title_key: &str,
+) -> String {
+    if seen.insert(id.to_string()) {
+        actions.push(widget_action(id, title_key));
+    }
+    id.to_string()
+}
+
+fn widget_cache_key(request: &WidgetRequest) -> String {
+    let mut entries: Vec<(&String, &String)> = request.settings.iter().collect();
+    entries.sort();
+    let settings = entries
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("{}|{}|{settings}", request.widget_id, request.instance_id)
+}
+
+fn widget_guidance_snapshot(
+    instance_id: &str,
+    title: &str,
+    subtitle: Option<&str>,
+    approve_network: bool,
+) -> WidgetSnapshot {
+    let mut actions = Vec::new();
+    let mut card_action_ids = Vec::new();
+    if approve_network {
+        actions.push(widget_action(
+            WIDGET_ACTION_APPROVE_NETWORK,
+            "action_approve_network",
+        ));
+        card_action_ids.push(WIDGET_ACTION_APPROVE_NETWORK.to_string());
+    }
+    WidgetSnapshot {
+        instance_id: instance_id.to_string(),
+        empty_state: Some(WidgetEmptyState {
+            title: title.to_string(),
+            subtitle: subtitle.map(str::to_string),
+            ..Default::default()
+        }),
+        actions: Some(actions),
+        card_action_ids: Some(card_action_ids),
+        ..Default::default()
+    }
+}
+
+fn widget_error_snapshot(instance_id: &str, detail: &str) -> WidgetSnapshot {
+    WidgetSnapshot {
+        instance_id: instance_id.to_string(),
+        error: Some(detail.to_string()),
+        ..Default::default()
+    }
+}
+
+fn widget_snapshot_for_error(
+    ctx: &Context,
+    api: &WoxApi,
+    instance_id: &str,
+    error: &QlError,
+) -> WidgetSnapshot {
+    let detail = describe_error(ctx, api, error);
+    match error {
+        QlError::PermissionBlocked { .. } => widget_guidance_snapshot(
+            instance_id,
+            &tr(ctx, api, "widget_permission_title"),
+            Some(&detail),
+            true,
+        ),
+        QlError::NotConfigured => widget_guidance_snapshot(
+            instance_id,
+            &tr(ctx, api, "error_title"),
+            Some(&detail),
+            false,
+        ),
+        _ => widget_error_snapshot(instance_id, &detail),
+    }
+}
+
+/// Build a `list` template snapshot: running/queued tasks first, then enabled
+/// tasks ordered by their next run time.
+fn build_task_list_snapshot(
+    ctx: &Context,
+    api: &WoxApi,
+    config: &Config,
+    instance_id: &str,
+    tasks: &[CronTask],
+    limit: usize,
+) -> WidgetSnapshot {
+    let selected = select_homepage_tasks(tasks, limit);
+
+    let mut actions = Vec::new();
+    let mut seen_actions = HashSet::new();
+    let card_action_ids = vec![
+        ensure_widget_action(
+            &mut actions,
+            &mut seen_actions,
+            WIDGET_ACTION_OPEN_QUERY,
+            "widget_action_show_tasks",
+        ),
+        ensure_widget_action(
+            &mut actions,
+            &mut seen_actions,
+            WIDGET_ACTION_OPEN_PANEL,
+            "action_open_panel",
+        ),
+    ];
+
+    let mut items = Vec::with_capacity(selected.len());
+    for task in &selected {
+        let busy = task.is_running() || task.is_queued();
+        let (primary_id, mut action_ids) = if busy {
+            let log_id = ensure_widget_action(
+                &mut actions,
+                &mut seen_actions,
+                &encode_task_widget_action("log", task.id),
+                "action_view_log",
+            );
+            let stop_id = ensure_widget_action(
+                &mut actions,
+                &mut seen_actions,
+                &encode_task_widget_action("stop", task.id),
+                "action_stop",
+            );
+            (log_id.clone(), vec![log_id, stop_id])
+        } else {
+            let run_id = ensure_widget_action(
+                &mut actions,
+                &mut seen_actions,
+                &encode_task_widget_action("run", task.id),
+                "action_run",
+            );
+            let log_id = ensure_widget_action(
+                &mut actions,
+                &mut seen_actions,
+                &encode_task_widget_action("log", task.id),
+                "action_view_log",
+            );
+            let primary_id = match config.default_action {
+                DefaultTaskAction::Run => run_id.clone(),
+                DefaultTaskAction::ViewLog => log_id.clone(),
+                DefaultTaskAction::ViewScript => ensure_widget_action(
+                    &mut actions,
+                    &mut seen_actions,
+                    &encode_task_widget_action("script", task.id),
+                    "action_view_script",
+                ),
+                DefaultTaskAction::OpenPanel => ensure_widget_action(
+                    &mut actions,
+                    &mut seen_actions,
+                    WIDGET_ACTION_OPEN_PANEL,
+                    "action_open_panel",
+                ),
+            };
+            (primary_id, vec![run_id, log_id])
+        };
+        if !action_ids.contains(&primary_id) {
+            action_ids.insert(0, primary_id.clone());
+        }
+
+        let schedules = task.schedules();
+        let subtitle = if schedules.is_empty() {
+            task.command.trim().to_string()
+        } else {
+            schedules.join(", ")
+        };
+        let accessory = if task.is_running() {
+            Some(tr(ctx, api, "status_running"))
+        } else if task.is_queued() {
+            Some(tr(ctx, api, "status_queued"))
+        } else {
+            next_run_text(ctx, api, config, task)
+        };
+
+        items.push(WidgetItem {
+            id: task.id.to_string(),
+            title: task.display_name().to_string(),
+            subtitle: (!subtitle.is_empty()).then_some(subtitle),
+            accessory,
+            action_id: Some(primary_id),
+            action_ids: Some(action_ids),
+            ..Default::default()
+        });
+    }
+
+    let empty_state = items.is_empty().then(|| WidgetEmptyState {
+        title: tr(ctx, api, "widget_empty_title"),
+        subtitle: Some(tr(ctx, api, "widget_empty_subtitle")),
+        ..Default::default()
+    });
+
+    WidgetSnapshot {
+        instance_id: instance_id.to_string(),
+        updated_at_ms: Some(now_millis()),
+        items: Some(items),
+        actions: Some(actions),
+        card_action_ids: Some(card_action_ids),
+        empty_state,
+        ..Default::default()
+    }
+}
+
+fn handle_get_widget_snapshots(
+    cache: &mut HashMap<String, WidgetSnapshot>,
+    ctx: &Context,
+    api: &WoxApi,
+    option: GetWidgetSnapshotsOption,
+) -> GetWidgetSnapshotsResult {
+    if option.instances.is_empty() {
+        return GetWidgetSnapshotsResult::default();
+    }
+
+    let reason = option.refresh_reason();
+
+    // The cards are width-independent. On resize, serve the last successful
+    // snapshot from this process when available instead of hitting the network.
+    if reason == Some(WidgetReason::Resize)
+        && option
+            .instances
+            .iter()
+            .all(|request| cache.contains_key(&widget_cache_key(request)))
+    {
+        let snapshots = option
+            .instances
+            .iter()
+            .filter_map(|request| cache.get(&widget_cache_key(request)).cloned())
+            .collect();
+        return GetWidgetSnapshotsResult { snapshots };
+    }
+
+    let config = match load_config(ctx, api) {
+        Ok(config) => config,
+        Err(error) => {
+            let snapshots = option
+                .instances
+                .iter()
+                .map(|request| widget_snapshot_for_error(ctx, api, &request.instance_id, &error))
+                .collect();
+            return GetWidgetSnapshotsResult { snapshots };
+        }
+    };
+
+    // Only ask for network permission from visible refreshes; background
+    // refreshes must stay silent.
+    if reason != Some(WidgetReason::Background) && reason != Some(WidgetReason::Resize) {
+        ensure_network_permission(ctx, api, &config);
+    }
+
+    let client = QlClient::new(ctx, api, &config);
+    let tasks = match client.list_tasks() {
+        Ok(tasks) => tasks,
+        Err(error) => {
+            let snapshots = option
+                .instances
+                .iter()
+                .map(|request| widget_snapshot_for_error(ctx, api, &request.instance_id, &error))
+                .collect();
+            return GetWidgetSnapshotsResult { snapshots };
+        }
+    };
+
+    let mut snapshots = Vec::with_capacity(option.instances.len());
+    for request in &option.instances {
+        let snapshot = if request.widget_id == WIDGET_TASK_LIST {
+            let limit = parse_widget_list_settings(&request.settings);
+            build_task_list_snapshot(ctx, api, &config, &request.instance_id, &tasks, limit)
+        } else {
+            widget_error_snapshot(
+                &request.instance_id,
+                &format!("unknown widget: {}", request.widget_id),
+            )
+        };
+        if snapshot.error.is_none() {
+            cache.insert(widget_cache_key(request), snapshot.clone());
+        }
+        snapshots.push(snapshot);
+    }
+
+    GetWidgetSnapshotsResult { snapshots }
+}
+
+fn show_widget_toast(ctx: &Context, api: &WoxApi, title_key: &str, body: String) {
+    api.show_toast_msg(
+        ctx,
+        ShowToastMsgOption::new(body).title(tr(ctx, api, title_key)),
+    );
+}
+
+fn show_widget_action_error(ctx: &Context, api: &WoxApi, error: &QlError) {
+    show_widget_toast(
+        ctx,
+        api,
+        "toast_action_failed",
+        describe_error(ctx, api, error),
+    );
+}
+
+fn run_task_widget_action(ctx: &Context, api: &WoxApi, action: WidgetActionId) -> bool {
+    let config = match load_config(ctx, api) {
+        Ok(config) => config,
+        Err(error) => {
+            show_widget_action_error(ctx, api, &error);
+            return false;
+        }
+    };
+    let task_id = match &action {
+        WidgetActionId::Run(id)
+        | WidgetActionId::Stop(id)
+        | WidgetActionId::Log(id)
+        | WidgetActionId::Script(id) => *id,
+        _ => return false,
+    };
+    let client = QlClient::new(ctx, api, &config);
+    let tasks = match client.list_tasks() {
+        Ok(tasks) => tasks,
+        Err(error) => {
+            show_widget_action_error(ctx, api, &error);
+            return false;
+        }
+    };
+    let Some(task) = tasks.iter().find(|task| task.id == task_id) else {
+        show_widget_toast(
+            ctx,
+            api,
+            "toast_action_failed",
+            tr(ctx, api, "error_task_not_found"),
+        );
+        return false;
+    };
+
+    match action {
+        WidgetActionId::Run(_) => match client.task_action("run", task.id) {
+            Ok(()) => {
+                if config.notify_on_finish {
+                    watch_task(ctx, api, task);
+                    ensure_alarm(ctx, api);
+                }
+                api.show_toast_msg(
+                    ctx,
+                    ShowToastMsgOption::new(trf(
+                        ctx,
+                        api,
+                        "toast_run_started",
+                        &[("{name}", task.display_name().to_string())],
+                    )),
+                );
+                true
+            }
+            Err(error) => {
+                show_widget_action_error(ctx, api, &error);
+                false
+            }
+        },
+        WidgetActionId::Stop(_) => match client.task_action("stop", task.id) {
+            Ok(()) => {
+                unwatch_task(ctx, api, task.id);
+                api.show_toast_msg(
+                    ctx,
+                    ShowToastMsgOption::new(trf(
+                        ctx,
+                        api,
+                        "toast_stopped",
+                        &[("{name}", task.display_name().to_string())],
+                    )),
+                );
+                true
+            }
+            Err(error) => {
+                show_widget_action_error(ctx, api, &error);
+                false
+            }
+        },
+        WidgetActionId::Log(_) => open_log_window(ctx, api, &config, task, LogWindowSource::Latest),
+        WidgetActionId::Script(_) => open_script_window(ctx, api, &config, task),
+        _ => false,
+    }
+}
+
+fn handle_run_widget_action(
+    ctx: &Context,
+    api: &WoxApi,
+    option: RunWidgetActionOption,
+) -> RunWidgetActionResult {
+    let Some(action) = parse_widget_action_id(&option.action_id) else {
+        return RunWidgetActionResult { success: false };
+    };
+    let success = match action {
+        WidgetActionId::OpenQuery => {
+            let stored = meta_get(ctx, api, META_TRIGGER_KEYWORD).unwrap_or_default();
+            let keyword = if stored.trim().is_empty() {
+                DEFAULT_TRIGGER_KEYWORD.to_string()
+            } else {
+                stored.trim().to_string()
+            };
+            api.change_query(ctx, PlainQuery::input(command_query_text(&keyword, " ")));
+            true
+        }
+        WidgetActionId::OpenPanel => match load_config(ctx, api) {
+            Ok(config) => {
+                let result = api.open_url(ctx, OpenUrlOption::new(config.address.base_url.clone()));
+                if !result.success {
+                    api.show_toast_msg(
+                        ctx,
+                        ShowToastMsgOption::new(result.err_msg).title(tr(
+                            ctx,
+                            api,
+                            "toast_open_failed",
+                        )),
+                    );
+                }
+                result.success
+            }
+            Err(error) => {
+                show_widget_action_error(ctx, api, &error);
+                false
+            }
+        },
+        WidgetActionId::ApproveNetwork => match load_config(ctx, api) {
+            Ok(config) => {
+                ensure_network_permission(ctx, api, &config);
+                true
+            }
+            Err(error) => {
+                show_widget_action_error(ctx, api, &error);
+                false
+            }
+        },
+        other => run_task_widget_action(ctx, api, other),
+    };
+    RunWidgetActionResult { success }
+}
+
 // ---- Plugin entry point ----
 
 #[derive(Default)]
-struct QinglongPlugin;
+struct QinglongPlugin {
+    widget_cache: HashMap<String, WidgetSnapshot>,
+}
 
 impl WoxPlugin for QinglongPlugin {
     fn init(&mut self, ctx: &Context, api: &WoxApi, _params: InitParams) -> PluginResult<()> {
@@ -2360,6 +2817,29 @@ impl WoxPlugin for QinglongPlugin {
             poll_watched(ctx, api);
         }
         Ok(())
+    }
+
+    fn get_widget_snapshots(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        option: GetWidgetSnapshotsOption,
+    ) -> PluginResult<GetWidgetSnapshotsResult> {
+        Ok(handle_get_widget_snapshots(
+            &mut self.widget_cache,
+            ctx,
+            api,
+            option,
+        ))
+    }
+
+    fn run_widget_action(
+        &mut self,
+        ctx: &Context,
+        api: &WoxApi,
+        option: RunWidgetActionOption,
+    ) -> PluginResult<RunWidgetActionResult> {
+        Ok(handle_run_widget_action(ctx, api, option))
     }
 }
 

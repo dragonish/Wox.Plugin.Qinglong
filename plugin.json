@@ -53,6 +53,29 @@
             "window"
         ]
     },
+    "Widgets": [
+        {
+            "Id": "task-list",
+            "Name": "i18n:widget_task_list_name",
+            "Description": "i18n:widget_task_list_desc",
+            "Template": "list",
+            "Title": "i18n:widget_task_list_title",
+            "TitleIcon": "relative:images/app.png",
+            "RefreshIntervalSeconds": 60,
+            "SettingDefinitions": [
+                {
+                    "Type": "textbox",
+                    "Value": {
+                        "Key": "limit",
+                        "Label": "i18n:widget_setting_limit",
+                        "DefaultValue": "3",
+                        "Tooltip": "i18n:widget_setting_limit_tooltip",
+                        "MaxLines": 1
+                    }
+                }
+            ]
+        }
+    ],
     "SettingDefinitions": [
         {
             "Type": "textbox",
@@ -369,7 +392,17 @@
             "toast_open_failed": "Could not open Qinglong",
             "toast_finished_title": "Task finished: {name}",
             "toast_finished_body": "The task is no longer running. Open its log to see the result.",
-            "attention_finished_desc": "Finished. Open to view the log."
+            "attention_finished_desc": "Finished. Open to view the log.",
+            "widget_task_list_name": "Task list",
+            "widget_task_list_desc": "Tasks that are running or queued, followed by the tasks that will run soonest",
+            "widget_task_list_title": "Running & upcoming",
+            "widget_setting_limit": "Maximum tasks",
+            "widget_setting_limit_tooltip": "How many tasks the card shows (1–12). Running and queued tasks come first, then the tasks that will run soonest. Defaults to 3.",
+            "widget_empty_title": "Nothing scheduled soon",
+            "widget_empty_subtitle": "No running, queued, or upcoming tasks",
+            "widget_action_show_tasks": "Show task list",
+            "widget_permission_title": "Network access needed",
+            "error_task_not_found": "The task no longer exists in Qinglong."
         },
         "zh_CN": {
             "plugin_name": "青龙",
@@ -496,7 +529,17 @@
             "toast_open_failed": "打开青龙失败",
             "toast_finished_title": "任务已完成：{name}",
             "toast_finished_body": "任务已不在运行状态，打开日志查看结果。",
-            "attention_finished_desc": "已执行完成，打开查看日志。"
+            "attention_finished_desc": "已执行完成，打开查看日志。",
+            "widget_task_list_name": "任务列表",
+            "widget_task_list_desc": "展示正在运行、排队中以及最近将要运行的任务",
+            "widget_task_list_title": "运行中与即将运行",
+            "widget_setting_limit": "最多显示任务数",
+            "widget_setting_limit_tooltip": "卡片最多显示多少条任务（1–12）。正在运行和排队中的任务排在最前，其次是最近将要运行的任务。默认 3。",
+            "widget_empty_title": "暂无运行中或即将运行的任务",
+            "widget_empty_subtitle": "没有正在运行、排队中或即将运行的任务",
+            "widget_action_show_tasks": "显示任务列表",
+            "widget_permission_title": "需要网络权限",
+            "error_task_not_found": "该任务在青龙中已不存在。"
         }
     }
 }

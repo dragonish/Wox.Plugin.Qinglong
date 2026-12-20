@@ -5,6 +5,7 @@
 
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// Normalized Qinglong panel address derived from the user's setting.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1421,9 +1422,264 @@ pub fn build_text_viewer_document(model: &TextViewerModel) -> String {
     .to_string()
 }
 
+// ---- Homepage widget: task-list ----
+
+/// Widget declaration id for the running/upcoming task list card.
+pub const WIDGET_TASK_LIST: &str = "task-list";
+/// Upper bound of items Wox renders for one snapshot.
+pub const WIDGET_MAX_ITEMS: usize = 12;
+/// Default number of tasks shown by the list card.
+pub const WIDGET_DEFAULT_LIMIT: usize = 3;
+
+const WIDGET_SETTING_LIMIT: &str = "limit";
+
+/// Parse the list card limit, defaulting to 3 and clamping to 1..=12.
+pub fn parse_widget_limit(value: &str) -> usize {
+    value
+        .trim()
+        .parse::<usize>()
+        .unwrap_or(WIDGET_DEFAULT_LIMIT)
+        .clamp(1, WIDGET_MAX_ITEMS)
+}
+
+/// Parse the list card instance settings supplied by Wox into the item limit.
+pub fn parse_widget_list_settings(settings: &HashMap<String, String>) -> usize {
+    settings
+        .get(WIDGET_SETTING_LIMIT)
+        .map(|value| parse_widget_limit(value))
+        .unwrap_or(WIDGET_DEFAULT_LIMIT)
+}
+
+/// Encode a task widget action id such as `run/42` or `log/42`.
+pub fn encode_task_widget_action(kind: &str, task_id: i64) -> String {
+    format!("{kind}/{task_id}")
+}
+
+/// A widget action decoded from its stable snapshot action id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WidgetActionId {
+    Run(i64),
+    Stop(i64),
+    Log(i64),
+    Script(i64),
+    OpenPanel,
+    OpenQuery,
+    ApproveNetwork,
+}
+
+/// Parse a widget action id. Unknown or malformed ids return `None`.
+pub fn parse_widget_action_id(raw: &str) -> Option<WidgetActionId> {
+    let raw = raw.trim();
+    match raw {
+        "open-panel" => return Some(WidgetActionId::OpenPanel),
+        "open-query" => return Some(WidgetActionId::OpenQuery),
+        "approve-network" => return Some(WidgetActionId::ApproveNetwork),
+        _ => {}
+    }
+    let (kind, rest) = raw.split_once('/')?;
+    if rest.is_empty() || rest.contains('/') {
+        return None;
+    }
+    let task_id = rest.parse::<i64>().ok().filter(|id| *id > 0)?;
+    match kind {
+        "run" => Some(WidgetActionId::Run(task_id)),
+        "stop" => Some(WidgetActionId::Stop(task_id)),
+        "log" => Some(WidgetActionId::Log(task_id)),
+        "script" => Some(WidgetActionId::Script(task_id)),
+        _ => None,
+    }
+}
+
+fn homepage_rank(task: &CronTask) -> u8 {
+    if task.is_running() {
+        0
+    } else if task.is_queued() {
+        1
+    } else {
+        2
+    }
+}
+
+fn last_run_at(task: &CronTask) -> i64 {
+    task.last_run_at.unwrap_or(0).max(0)
+}
+
+/// Select the tasks shown on the homepage list: running tasks first, then
+/// queued tasks (both by last-run time descending), then enabled tasks ordered
+/// by their next run time ascending. Disabled tasks and tasks without a next
+/// run time never appear. At most `limit` (clamped to 1..=12) tasks are returned.
+pub fn select_homepage_tasks(tasks: &[CronTask], limit: usize) -> Vec<CronTask> {
+    let mut selected: Vec<CronTask> = tasks
+        .iter()
+        .filter(|task| {
+            task.is_running()
+                || task.is_queued()
+                || (task.is_enabled() && task.visible_next_run_at().is_some())
+        })
+        .cloned()
+        .collect();
+    selected.sort_by(|a, b| {
+        let rank_order = homepage_rank(a).cmp(&homepage_rank(b));
+        if rank_order != std::cmp::Ordering::Equal {
+            return rank_order;
+        }
+        if homepage_rank(a) == 2 {
+            let next_a = a.visible_next_run_at().unwrap_or(i64::MAX);
+            let next_b = b.visible_next_run_at().unwrap_or(i64::MAX);
+            next_a.cmp(&next_b).then_with(|| a.id.cmp(&b.id))
+        } else {
+            last_run_at(b)
+                .cmp(&last_run_at(a))
+                .then_with(|| a.id.cmp(&b.id))
+        }
+    });
+    selected.truncate(limit.clamp(1, WIDGET_MAX_ITEMS));
+    selected
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn widget_task(
+        id: i64,
+        name: &str,
+        status: i64,
+        is_disabled: i64,
+        last_run_at: Option<i64>,
+        next_run_at: Option<i64>,
+    ) -> CronTask {
+        CronTask {
+            id,
+            name: name.to_string(),
+            command: format!("task-{id}.py"),
+            schedule: "0 * * * *".to_string(),
+            status,
+            is_disabled,
+            last_run_at,
+            next_run_at,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn widget_limit_defaults_to_three_and_clamps() {
+        assert_eq!(parse_widget_limit(""), WIDGET_DEFAULT_LIMIT);
+        assert_eq!(parse_widget_limit("abc"), WIDGET_DEFAULT_LIMIT);
+        assert_eq!(parse_widget_limit("-2"), WIDGET_DEFAULT_LIMIT);
+        assert_eq!(WIDGET_DEFAULT_LIMIT, 3);
+        assert_eq!(parse_widget_limit("0"), 1);
+        assert_eq!(parse_widget_limit("5"), 5);
+        assert_eq!(parse_widget_limit("12"), 12);
+        assert_eq!(parse_widget_limit("99"), WIDGET_MAX_ITEMS);
+    }
+
+    #[test]
+    fn widget_list_settings_limit_uses_default_when_missing() {
+        let mut settings = HashMap::new();
+        assert_eq!(parse_widget_list_settings(&settings), 3);
+        settings.insert("limit".to_string(), "7".to_string());
+        assert_eq!(parse_widget_list_settings(&settings), 7);
+        settings.insert("limit".to_string(), "nope".to_string());
+        assert_eq!(parse_widget_list_settings(&settings), 3);
+        let empty: HashMap<String, String> = HashMap::new();
+        assert_eq!(parse_widget_list_settings(&empty), 3);
+    }
+
+    #[test]
+    fn widget_action_ids_round_trip() {
+        assert_eq!(
+            parse_widget_action_id(&encode_task_widget_action("run", 42)),
+            Some(WidgetActionId::Run(42))
+        );
+        assert_eq!(
+            parse_widget_action_id(&encode_task_widget_action("stop", 7)),
+            Some(WidgetActionId::Stop(7))
+        );
+        assert_eq!(
+            parse_widget_action_id(&encode_task_widget_action("log", 3)),
+            Some(WidgetActionId::Log(3))
+        );
+        assert_eq!(
+            parse_widget_action_id(&encode_task_widget_action("script", 9)),
+            Some(WidgetActionId::Script(9))
+        );
+        assert_eq!(
+            parse_widget_action_id("open-panel"),
+            Some(WidgetActionId::OpenPanel)
+        );
+        assert_eq!(
+            parse_widget_action_id("open-query"),
+            Some(WidgetActionId::OpenQuery)
+        );
+        assert_eq!(
+            parse_widget_action_id("approve-network"),
+            Some(WidgetActionId::ApproveNetwork)
+        );
+    }
+
+    #[test]
+    fn widget_action_ids_reject_malformed_values() {
+        for raw in [
+            "",
+            "run",
+            "run/",
+            "run/abc",
+            "run/0",
+            "run/-1",
+            "run/1/2",
+            "enable/1",
+            "open/1",
+            "open-panel/1",
+        ] {
+            assert_eq!(parse_widget_action_id(raw), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn homepage_selection_orders_running_queued_then_upcoming() {
+        let tasks = vec![
+            widget_task(1, "idle-soon", 1, 0, Some(100), Some(1000)),
+            widget_task(2, "disabled", 2, 1, Some(500), None),
+            widget_task(3, "running-older", 0, 0, Some(200), None),
+            widget_task(4, "queued", 3, 0, Some(300), None),
+            widget_task(5, "idle-later", 1, 0, Some(100), Some(5000)),
+            widget_task(6, "no-next", 1, 0, Some(100), None),
+            widget_task(7, "running-newer", 0, 0, Some(900), None),
+        ];
+        let selected: Vec<i64> = select_homepage_tasks(&tasks, 12)
+            .iter()
+            .map(|task| task.id)
+            .collect();
+        assert_eq!(selected, vec![7, 3, 4, 1, 5]);
+
+        let limited: Vec<i64> = select_homepage_tasks(&tasks, 3)
+            .iter()
+            .map(|task| task.id)
+            .collect();
+        assert_eq!(limited, vec![7, 3, 4]);
+    }
+
+    #[test]
+    fn homepage_selection_tie_breaks_by_id_and_clamps_limit() {
+        let tasks = vec![
+            widget_task(20, "same-next-b", 1, 0, None, Some(1000)),
+            widget_task(10, "same-next-a", 1, 0, None, Some(1000)),
+            widget_task(30, "earlier", 1, 0, None, Some(500)),
+        ];
+        let selected: Vec<i64> = select_homepage_tasks(&tasks, 0)
+            .iter()
+            .map(|task| task.id)
+            .collect();
+        assert_eq!(selected, vec![30]);
+        let all: Vec<i64> = select_homepage_tasks(&tasks, 99)
+            .iter()
+            .map(|task| task.id)
+            .collect();
+        assert_eq!(all, vec![30, 10, 20]);
+        let empty: Vec<CronTask> = select_homepage_tasks(&[], 3);
+        assert!(empty.is_empty());
+    }
 
     #[test]
     fn normalize_bare_host_defaults_to_http() {
@@ -2424,6 +2680,87 @@ mod tests {
                 "help" => assert_eq!(intent, QueryIntent::Help),
                 _ => unreachable!(),
             }
+        }
+    }
+
+    #[test]
+    fn manifest_widget_declaration_and_translations_stay_in_sync() {
+        let manifest: Value = serde_json::from_str(include_str!("../plugin.json")).unwrap();
+        let widgets = manifest["Widgets"].as_array().unwrap();
+        assert_eq!(widgets.len(), 1);
+        let widget = &widgets[0];
+        assert_eq!(widget["Id"], WIDGET_TASK_LIST);
+        assert_eq!(widget["Template"], "list");
+        assert_eq!(widget["RefreshIntervalSeconds"], 60);
+
+        let settings = widget["SettingDefinitions"].as_array().unwrap();
+        assert_eq!(settings.len(), 1);
+        assert_eq!(settings[0]["Value"]["Key"], WIDGET_SETTING_LIMIT);
+        assert_eq!(settings[0]["Value"]["DefaultValue"], "3");
+
+        let action_title_keys = [
+            "action_run",
+            "action_stop",
+            "action_enable",
+            "action_disable",
+            "action_view_log",
+            "action_view_script",
+            "action_open_panel",
+            "action_approve_network",
+            "widget_action_show_tasks",
+            "widget_empty_title",
+            "widget_empty_subtitle",
+            "widget_permission_title",
+            "error_title",
+            "error_not_configured",
+            "error_task_not_found",
+            "toast_action_failed",
+            "toast_run_started",
+            "toast_stopped",
+            "toast_open_failed",
+            "status_running",
+            "status_queued",
+        ];
+        for locale in ["en_US", "zh_CN"] {
+            let translations = &manifest["I18n"][locale];
+            for key in action_title_keys {
+                assert!(
+                    translations[key]
+                        .as_str()
+                        .is_some_and(|text| !text.is_empty()),
+                    "missing {locale} translation for {key}"
+                );
+            }
+            for item in [&widget["Name"], &widget["Description"], &widget["Title"]] {
+                let key = item
+                    .as_str()
+                    .and_then(|value| value.strip_prefix("i18n:"))
+                    .unwrap_or_else(|| panic!("widget field is not an i18n key: {item}"));
+                assert!(
+                    translations[key]
+                        .as_str()
+                        .is_some_and(|text| !text.is_empty()),
+                    "missing {locale} translation for {key}"
+                );
+            }
+            for item in settings {
+                for field in [&item["Value"]["Label"], &item["Value"]["Tooltip"]] {
+                    let key = field
+                        .as_str()
+                        .and_then(|value| value.strip_prefix("i18n:"))
+                        .unwrap_or_else(|| {
+                            panic!("widget setting field is not an i18n key: {field}")
+                        });
+                    assert!(
+                        translations[key]
+                            .as_str()
+                            .is_some_and(|text| !text.is_empty()),
+                        "missing {locale} translation for {key}"
+                    );
+                }
+            }
+            let title_icon = widget["TitleIcon"].as_str().unwrap();
+            assert_eq!(title_icon, "relative:images/app.png");
         }
     }
 }
