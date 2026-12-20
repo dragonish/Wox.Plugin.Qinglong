@@ -1,11 +1,7 @@
-> For developer
-
-    Please run `make init` to initialize the project.
-
-# {{.Name}}
+# Qinglong
 
 ## Install
 
 ```shell
-wpm install {{.Name}}
+wpm install Qinglong
 ```

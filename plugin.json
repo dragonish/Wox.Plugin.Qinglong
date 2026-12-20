@@ -1,15 +1,15 @@
 {
-    "Id": "{{.Id}}",
+    "Id": "471c79ad-287b-49ea-81fa-f33fbbb6a264",
     "TriggerKeywords": [
-        "{{.TriggerKeyword}}"
+        "ql"
     ],
-    "Name": "{{.Name}}",
-    "Description": "{{.Description}}",
-    "Author": "{{.Author}}",
+    "Name": "Qinglong",
+    "Description": "View, run, and manage scheduled tasks for the self-hosted Qinglong in Wox.",
+    "Author": "dragonish",
     "Version": "0.0.1",
     "MinWoxVersion": "2.5.2",
     "Runtime": "WASM",
-    "Website": "{{.Website}}",
+    "Website": "https://github.com/dragonish/Wox.Plugin.Qinglong",
     "Entry": "plugin.wasm",
     "Icon": "relative:images/app.svg",
     "SupportedOS": [
