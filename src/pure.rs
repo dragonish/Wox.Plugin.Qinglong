@@ -685,6 +685,27 @@ pub fn parse_bool_setting(value: &str, default: bool) -> bool {
     }
 }
 
+/// Action triggered by pressing Enter on a task row when the task is idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefaultTaskAction {
+    ViewLog,
+    Run,
+    ViewScript,
+    OpenPanel,
+}
+
+/// Parse the `default_action` setting. Empty or unrecognized values fall back
+/// to `ViewLog`.
+pub fn parse_default_task_action(value: &str) -> DefaultTaskAction {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "view_log" => DefaultTaskAction::ViewLog,
+        "run" => DefaultTaskAction::Run,
+        "view_script" => DefaultTaskAction::ViewScript,
+        "open_panel" => DefaultTaskAction::OpenPanel,
+        _ => DefaultTaskAction::ViewLog,
+    }
+}
+
 /// What a query asks the plugin to do. Built from Wox's declared command and
 /// arguments, with a plain-text fallback for older hosts and internal links.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1896,6 +1917,28 @@ mod tests {
         assert!(parse_bool_setting("", true));
         assert!(!parse_bool_setting("false", true));
         assert!(parse_bool_setting("true", false));
+    }
+
+    #[test]
+    fn parse_default_task_action_accepts_values_and_falls_back_to_view_log() {
+        assert_eq!(
+            parse_default_task_action("view_log"),
+            DefaultTaskAction::ViewLog
+        );
+        assert_eq!(parse_default_task_action("run"), DefaultTaskAction::Run);
+        assert_eq!(
+            parse_default_task_action(" VIEW_SCRIPT "),
+            DefaultTaskAction::ViewScript
+        );
+        assert_eq!(
+            parse_default_task_action("open_panel"),
+            DefaultTaskAction::OpenPanel
+        );
+        assert_eq!(parse_default_task_action(""), DefaultTaskAction::ViewLog);
+        assert_eq!(
+            parse_default_task_action("unknown"),
+            DefaultTaskAction::ViewLog
+        );
     }
 
     #[test]

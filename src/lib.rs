@@ -11,11 +11,11 @@ mod pure;
 use pure::{
     build_text_viewer_document, clamp_text_for_display, find_log_file, format_absolute_time,
     last_run_parts, log_time_label, matches_keyword, next_run_parts, normalize_address,
-    parse_bool_setting, parse_cron_list, parse_log, parse_log_files, parse_task_script,
-    parse_timezone_offset, parse_token, percent_encode_query, resolve_query,
+    parse_bool_setting, parse_cron_list, parse_default_task_action, parse_log, parse_log_files,
+    parse_task_script, parse_timezone_offset, parse_token, percent_encode_query, resolve_query,
     resolve_task_script_file, script_detail_request_path, sort_tasks, tail_lines,
-    token_needs_refresh, watch_expired, CronTask, LogFile, QinglongAddress, QlError, QueryIntent,
-    TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState,
+    token_needs_refresh, watch_expired, CronTask, DefaultTaskAction, LogFile, QinglongAddress,
+    QlError, QueryIntent, TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState,
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -62,6 +62,7 @@ const KEY_CLIENT_SECRET: &str = "client_secret";
 const KEY_NOTIFY_ON_FINISH: &str = "notify_on_finish";
 const KEY_USE_ABSOLUTE_TIME: &str = "use_absolute_time";
 const KEY_TIMEZONE_OFFSET: &str = "timezone_offset";
+const KEY_DEFAULT_ACTION: &str = "default_action";
 const META_TRIGGER_KEYWORD: &str = "trigger_keyword";
 /// Trigger keyword used in help text when the host did not provide one.
 const DEFAULT_TRIGGER_KEYWORD: &str = "ql";
@@ -74,6 +75,7 @@ struct Config {
     notify_on_finish: bool,
     use_absolute_time: bool,
     timezone_offset_minutes: i32,
+    default_action: DefaultTaskAction,
 }
 
 fn tr(ctx: &Context, api: &WoxApi, key: &str) -> String {
@@ -133,6 +135,7 @@ fn load_config(ctx: &Context, api: &WoxApi) -> Result<Config, QlError> {
         notify_on_finish: parse_bool_setting(&api.get_setting(ctx, KEY_NOTIFY_ON_FINISH), true),
         use_absolute_time: parse_bool_setting(&api.get_setting(ctx, KEY_USE_ABSOLUTE_TIME), false),
         timezone_offset_minutes: parse_timezone_offset(&api.get_setting(ctx, KEY_TIMEZONE_OFFSET)),
+        default_action: parse_default_task_action(&api.get_setting(ctx, KEY_DEFAULT_ACTION)),
     })
 }
 
@@ -872,6 +875,7 @@ fn view_script_action(
     api: &WoxApi,
     config: &Config,
     task: &CronTask,
+    is_default: bool,
 ) -> QueryResultAction {
     let config = config.clone();
     let task = task.clone();
@@ -880,6 +884,7 @@ fn view_script_action(
         open_script_window(ctx, api, &config, &task);
     })
     .with_icon(action_icon(ACTION_ICON_SCRIPT))
+    .with_default(is_default)
     .with_prevent_hide(true)
 }
 
@@ -995,14 +1000,22 @@ fn task_result(
         }
     }
 
-    // While running or queued, the default action is to view the log to avoid
-    // an accidental repeated run on Enter; in all other states the default
-    // action is Run now.
+    // While running or queued, the default action is always to view the log to
+    // avoid an accidental repeated run on Enter. For idle tasks the configured
+    // default action applies.
     let busy = task.is_running() || task.is_queued();
+    let default_action = if busy {
+        DefaultTaskAction::ViewLog
+    } else {
+        config.default_action
+    };
+    let log_default = default_action == DefaultTaskAction::ViewLog;
+    let script_default = default_action == DefaultTaskAction::ViewScript;
+    let panel_default = default_action == DefaultTaskAction::OpenPanel;
     let mut actions = Vec::new();
     if busy {
         actions.push(view_log_action(ctx, api, trigger_keyword, task, true));
-        actions.push(view_script_action(ctx, api, config, task));
+        actions.push(view_script_action(ctx, api, config, task, false));
         actions.push(task_action(
             ctx,
             api,
@@ -1022,10 +1035,16 @@ fn task_result(
             "action_run",
             "run",
             "toast_run_started",
-            true,
+            default_action == DefaultTaskAction::Run,
         ));
-        actions.push(view_log_action(ctx, api, trigger_keyword, task, false));
-        actions.push(view_script_action(ctx, api, config, task));
+        actions.push(view_log_action(
+            ctx,
+            api,
+            trigger_keyword,
+            task,
+            log_default,
+        ));
+        actions.push(view_script_action(ctx, api, config, task, script_default));
     }
     if task.is_disabled() {
         if !busy {
@@ -1052,7 +1071,7 @@ fn task_result(
             false,
         ));
     }
-    actions.push(open_panel_action(ctx, api, config, false));
+    actions.push(open_panel_action(ctx, api, config, panel_default));
     actions.push(copy_command_action(ctx, api, task));
 
     QueryResult::new(task.display_name().to_string())

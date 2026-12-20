@@ -138,6 +138,35 @@
                     }
                 ]
             }
+        },
+        {
+            "Type": "select",
+            "Value": {
+                "Key": "default_action",
+                "Label": "i18n:setting_default_action",
+                "DefaultValue": "view_log",
+                "Tooltip": "i18n:setting_default_action_tooltip",
+                "IsMulti": false,
+                "Options": [
+                    {
+                        "Label": "i18n:default_action_view_log",
+                        "Value": "view_log"
+                    },
+                    {
+                        "Label": "i18n:default_action_run",
+                        "Value": "run"
+                    },
+                    {
+                        "Label": "i18n:default_action_view_script",
+                        "Value": "view_script"
+                    },
+                    {
+                        "Label": "i18n:default_action_open_panel",
+                        "Value": "open_panel"
+                    }
+                ],
+                "Validators": []
+            }
         }
     ],
     "QueryRequirements": {
@@ -233,6 +262,12 @@
             "setting_use_absolute_time_tooltip": "Show last run and next run times as concrete dates instead of relative text such as \"5 min ago\". When off, relative time is used.",
             "setting_timezone_offset": "Timezone offset (hours)",
             "setting_timezone_offset_tooltip": "Only used when absolute time is enabled. Hours from UTC, e.g. 8 for UTC+8, -5 for UTC-5, 5.5 for UTC+5:30. Defaults to 0 (UTC).",
+            "setting_default_action": "Default task action",
+            "setting_default_action_tooltip": "The action triggered by pressing Enter on a task. Running or queued tasks always default to View log to avoid accidentally running them again.",
+            "default_action_run": "Run now",
+            "default_action_view_log": "View log",
+            "default_action_view_script": "View script",
+            "default_action_open_panel": "Open Qinglong panel",
             "network_permission_reason": "Connect to your Qinglong panel to view and run cron tasks",
             "command_running_desc": "Show tasks that are running or queued",
             "command_enabled_desc": "Show tasks that are not disabled",
@@ -354,6 +389,12 @@
             "setting_use_absolute_time_tooltip": "开启后，上次运行和下次运行时间显示为具体日期时间；关闭时保持相对时间（如“5 分钟前运行”）。",
             "setting_timezone_offset": "时区偏移（小时）",
             "setting_timezone_offset_tooltip": "仅在开启“显示具体时间”时生效。填写相对 UTC 的小时数，例如 UTC+8 填 8，UTC-5 填 -5，UTC+5:30 填 5.5。默认 0（UTC）。",
+            "setting_default_action": "任务默认动作",
+            "setting_default_action_tooltip": "在任务列表中按回车时执行的动作。任务正在运行或排队时始终默认查看日志，避免误触重复运行。",
+            "default_action_run": "立即运行",
+            "default_action_view_log": "查看日志",
+            "default_action_view_script": "查看脚本",
+            "default_action_open_panel": "打开青龙面板",
             "network_permission_reason": "连接你的青龙面板以查看和运行定时任务",
             "command_running_desc": "只显示运行中或排队中的任务",
             "command_enabled_desc": "只显示未禁用的任务",
