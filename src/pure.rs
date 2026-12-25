@@ -1457,6 +1457,13 @@ pub fn encode_task_widget_action(kind: &str, task_id: i64) -> String {
     format!("{kind}/{task_id}")
 }
 
+/// Make `primary_id` the first widget item action, removing any duplicate.
+/// Wox uses the first `ActionIds` entry as the item's default action.
+pub fn prioritize_widget_action(action_ids: &mut Vec<String>, primary_id: &str) {
+    action_ids.retain(|id| id.as_str() != primary_id);
+    action_ids.insert(0, primary_id.to_string());
+}
+
 /// A widget action decoded from its stable snapshot action id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WidgetActionId {
@@ -1590,6 +1597,24 @@ mod tests {
             next_run_at,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn widget_primary_action_moves_to_front_without_duplicates() {
+        let mut ids = vec!["run/42".to_string(), "log/42".to_string()];
+        prioritize_widget_action(&mut ids, "log/42");
+        assert_eq!(ids, vec!["log/42", "run/42"]);
+
+        prioritize_widget_action(&mut ids, "log/42");
+        assert_eq!(ids, vec!["log/42", "run/42"]);
+
+        let mut ids = vec!["run/42".to_string(), "log/42".to_string()];
+        prioritize_widget_action(&mut ids, "script/42");
+        assert_eq!(ids, vec!["script/42", "run/42", "log/42"]);
+
+        let mut busy_ids = vec!["log/7".to_string(), "stop/7".to_string()];
+        prioritize_widget_action(&mut busy_ids, "log/7");
+        assert_eq!(busy_ids, vec!["log/7", "stop/7"]);
     }
 
     #[test]

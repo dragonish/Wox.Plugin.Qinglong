@@ -13,11 +13,11 @@ use pure::{
     format_absolute_time, last_run_parts, log_time_label, matches_keyword, next_run_parts,
     normalize_address, parse_bool_setting, parse_cron_list, parse_default_task_action, parse_log,
     parse_log_files, parse_task_script, parse_timezone_offset, parse_token, parse_widget_action_id,
-    parse_widget_list_settings, percent_encode_query, resolve_query, resolve_task_script_file,
-    script_detail_request_path, select_homepage_tasks, sort_tasks, summarize_tasks, tail_lines,
-    token_needs_refresh, watch_expired, CronTask, DefaultTaskAction, LogFile, QinglongAddress,
-    QlError, QueryIntent, TaskScriptFile, TextViewerLabels, TextViewerModel, TextViewerState,
-    WidgetActionId, WIDGET_TASK_LIST, WIDGET_TASK_SUMMARY,
+    parse_widget_list_settings, percent_encode_query, prioritize_widget_action, resolve_query,
+    resolve_task_script_file, script_detail_request_path, select_homepage_tasks, sort_tasks,
+    summarize_tasks, tail_lines, token_needs_refresh, watch_expired, CronTask, DefaultTaskAction,
+    LogFile, QinglongAddress, QlError, QueryIntent, TaskScriptFile, TextViewerLabels,
+    TextViewerModel, TextViewerState, WidgetActionId, WIDGET_TASK_LIST, WIDGET_TASK_SUMMARY,
 };
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -2430,9 +2430,7 @@ fn build_task_list_snapshot(
             };
             (primary_id, vec![run_id, log_id])
         };
-        if !action_ids.contains(&primary_id) {
-            action_ids.insert(0, primary_id.clone());
-        }
+        prioritize_widget_action(&mut action_ids, &primary_id);
 
         let schedules = task.schedules();
         let subtitle = if schedules.is_empty() {
