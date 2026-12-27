@@ -94,9 +94,9 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "wox-plugin"
-version = "0.1.12"
+version = "0.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4595ceaf31867273339d67ab00864cd087dab70ba9e2fd756f7a32e7130d3d3d"
+checksum = "b1e030b5f57d6480353719f711031813b58302b520c658f4547268be4d3143d7"
 dependencies = [
  "serde",
  "serde_json",
